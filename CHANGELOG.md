@@ -1,5 +1,31 @@
 # Changelog
 
+## 3.1.10
+
+### Changed
+
+- **Building an image and publishing it are now separate steps.**
+  `build-and-push.sh native ARCH` built with `--push`, so the only way to see
+  whether an image was any good was to publish it first. A tag that has been
+  pushed cannot be taken back; an image in the local store can be tested,
+  rejected and rebuilt as often as you like.
+
+  `build ARCH` now builds with `--load` and leaves the result in the local image
+  store, publishing nothing. `push ARCH` publishes a tag already built, and
+  refuses with the build command to run if it is not there. `native ARCH` is
+  both in one step, unchanged, for when the build is already known to be good.
+  A release is `build` then `push` for each architecture, then `manifest`.
+
+  `build` switches to the `docker-container` builder when the target is not the
+  host architecture, because the default builder cannot export a foreign image
+  into the local store.
+
+  `save ARCH` no longer pulls unconditionally. It needs the image locally and
+  `build` leaves it there, so it now pulls only when the image is absent --
+  after an older push-only build, or when saving one built on another machine.
+
+  `emulated` still builds and pushes in one step, which the help now says.
+
 ## 3.1.9
 
 ### Fixed
