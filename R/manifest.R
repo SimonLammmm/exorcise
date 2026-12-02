@@ -104,7 +104,7 @@ manifest_array <- function(value) {
 
 # version is a parameter rather than EXORCISE_VERSION read directly, because
 # the back-fill records the version that built a library years ago, not the one
-# doing the reading. A manifest saying 3.1.10 for a library built by 1.5.3 would
+# doing the reading. A manifest saying 3.2 for a library built by 1.5.3 would
 # be a lie of exactly the kind this file exists to stop.
 build_manifest <- function(opt, master, existing = NULL, source = "run",
                            version = EXORCISE_VERSION) {

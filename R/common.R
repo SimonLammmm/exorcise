@@ -64,7 +64,7 @@ read_table <- function(path, ...) {
 #
 # Gzipped unless an uncompressed copy of that exact name is already there, in
 # which case that one is overwritten rather than a second file left beside it.
-# Compressing was a manual step after a run until 3.1.10, which is why one
+# Compressing was a manual step after a run until 3.2, which is why one
 # library (H3) still holds a 100 MB uncompressed exorcise.tsv: the step was
 # forgotten. Doing it here removes the chance of forgetting, and resolve_path()
 # globs, so every reader finds either form.
