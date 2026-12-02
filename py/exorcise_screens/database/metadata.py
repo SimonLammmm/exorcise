@@ -67,6 +67,10 @@ class MetadataTables:
         return joined
 
 
+#: Every value column of the `stat` table, in schema order.
+STAT_COLUMNS = ("score", "fdr", "fdr10", "pos_p", "neg_p")
+
+
 @dataclasses.dataclass(frozen=True)
 class AnalysisType:
     id: int
@@ -74,6 +78,16 @@ class AnalysisType:
     shortname: str
     label: str
     score_label: str
+    #: Which of STAT_COLUMNS this method genuinely produces. Anything left out
+    #: is written NULL rather than filled with a copy of a column the method
+    #: does produce: a reader filtering `fdr <= 0.05` on a method that
+    #: estimates no significance should get nothing back, not every gene whose
+    #: effect size happens to be below 0.05.
+    reports: tuple = STAT_COLUMNS
+
+    def omits(self) -> tuple:
+        """The statistic columns this method does not produce."""
+        return tuple(c for c in STAT_COLUMNS if c not in self.reports)
 
 
 class _AnalysesTypes:
@@ -110,12 +124,20 @@ class _AnalysesTypes:
 
 
 ANALYSESTYPES = _AnalysesTypes([
+    # MAGeCK and DrugZ both report a score, a direction-collapsed FDR and the
+    # two one-sided p-values, so they fill the schema as it stands.
     AnalysisType(id=1, name="mageck", shortname="mag", label="MAGeCK",
                  score_label="Log2(FC)"),
     AnalysisType(id=2, name="drugz", shortname="drz", label="DrugZ",
                  score_label="NormZ"),
+    # Chronos fits a gene effect and estimates no significance at all.
     AnalysisType(id=3, name="chronos", shortname="chr", label="Chronos",
-                 score_label="Chronos score"),
+                 score_label="Chronos score", reports=("score",)),
+    # A supplied table carries a score and one p-value for it (see
+    # pipeline.SUPPLIED_STATISTICS). The p-value is evidence about the effect
+    # the score describes, so it is written to the one-sided column matching
+    # the sign of that score. Nothing corrects it for multiplicity, so `fdr`
+    # and `fdr10` stay empty.
     AnalysisType(id=4, name="manual", shortname="man", label="Manual",
-                 score_label="Score"),
+                 score_label="Score", reports=("score", "pos_p", "neg_p")),
 ])

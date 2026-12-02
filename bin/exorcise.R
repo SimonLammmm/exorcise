@@ -60,7 +60,7 @@ exorcise_home <- function() {
 
 EXORCISE_MODULES <- c(
   "version.R", "common.R", "options.R", "preprocess.R", "blat.R", "exome.R",
-  "baseedit.R", "output.R", "pipeline.R"
+  "baseedit.R", "output.R", "manifest.R", "pipeline.R"
 )
 
 EXORCISE_ROOT <- exorcise_home()

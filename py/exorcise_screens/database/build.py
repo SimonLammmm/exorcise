@@ -30,6 +30,7 @@ from loguru import logger
 
 from exorcise_screens.database.metadata import (
     ANALYSESTYPES,
+    STAT_COLUMNS,
     AnalysisType,
     DB_FILES,
     MetadataTables,
@@ -411,9 +412,13 @@ def create_metadata_tables(analysis_infos: List[AnalysisInfo]) -> MetadataTables
 
 #### Statistics ####
 
+#: The statistic columns of the shared schema. Which of them a given method
+#: actually fills is declared on its AnalysisType; see _select_stat_columns.
+_STAT_VALUE_COLUMNS = list(STAT_COLUMNS)
+
 #: Columns kept from each analysis type's results table.
 _SHARED_STAT_COLUMNS = [
-    "gene_id", "score", "fdr", "fdr10", "pos_p", "neg_p",
+    "gene_id", *_STAT_VALUE_COLUMNS,
     "comparison_id", "analysis_type_id", "experiment_id",
 ]
 
@@ -454,38 +459,60 @@ def tabulate_statistics(info: AnalysisInfo) -> pd.DataFrame:
     return pd.concat(tables)
 
 
+def _require_columns(table: pd.DataFrame, analysis_type: AnalysisType,
+                     *columns: str) -> bool:
+    """True when the table carries every column this method is read through."""
+    missing = [c for c in columns if c not in table.columns]
+    if not missing:
+        return True
+    logger.warning(
+        f"Expected {', '.join(repr(c) for c in missing)} in a "
+        f"{analysis_type.name} table; found {list(table.columns)}. Skipping."
+    )
+    return False
+
+
 def _select_stat_columns(table: pd.DataFrame,
                          analysis_type: AnalysisType) -> Optional[pd.DataFrame]:
     """Fit one analysis type's columns to the shared statistics schema.
 
-    Chronos reports a single score with no significance estimate, and manual
-    analyses report one p-value. Both are broadcast across the significance
-    columns so that the schema stays uniform.
+    A method only fills the columns it declares in `AnalysisType.reports`.
+    Everything else is written NULL.
+
+    Up to 3.1.9 the schema was kept uniform by broadcasting instead: Chronos's
+    gene effect went into `score`, `fdr`, `fdr10`, `pos_p` and `neg_p` alike,
+    and a supplied table's p-value into all four significance columns. The
+    columns were then full of plausible numbers that did not mean what their
+    names say, and `fdr <= 0.05` on a Chronos screen silently selected every
+    gene with an effect below 0.05 rather than anything significant. An empty
+    column says the method estimated nothing; a copied one does not.
     """
     if analysis_type.name in ("mageck", "drugz"):
-        return table.loc[:, _SHARED_STAT_COLUMNS]
+        if not _require_columns(table, analysis_type, *_STAT_VALUE_COLUMNS):
+            return None
 
-    if analysis_type.name == "chronos":
-        source = "chronos_score"
+    elif analysis_type.name == "chronos":
+        if not _require_columns(table, analysis_type, "chronos_score"):
+            return None
+        table["score"] = table["chronos_score"]
+
     elif analysis_type.name == "manual":
-        source = "pval"
+        if not _require_columns(table, analysis_type, "score", "pval"):
+            return None
+        # The supplied p-value is evidence about the effect the score
+        # describes, so it goes to the one-sided column for that direction and
+        # the other stays empty. A score of exactly zero names no direction, so
+        # its p-value belongs in neither.
+        score = pd.to_numeric(table["score"], errors="coerce")
+        table["pos_p"] = table["pval"].where(score > 0)
+        table["neg_p"] = table["pval"].where(score < 0)
+
     else:
         logger.warning(f"No column mapping for analysis type {analysis_type.name}.")
         return None
 
-    if source not in table.columns:
-        logger.warning(
-            f"Expected a {source!r} column for a {analysis_type.name} table; "
-            f"found {list(table.columns)}. Skipping."
-        )
-        return None
-
-    if analysis_type.name == "manual":
-        for column in ("fdr", "fdr10", "pos_p", "neg_p"):
-            table[column] = table[source]
-    else:
-        for column in ("score", "fdr", "fdr10", "pos_p", "neg_p"):
-            table[column] = table[source]
+    for column in analysis_type.omits():
+        table[column] = np.nan
 
     return table.loc[:, _SHARED_STAT_COLUMNS]
 

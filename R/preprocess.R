@@ -87,5 +87,8 @@ mask_low_expression <- function(opt, authors) {
 # alignment would go unnoticed.
 write_guide_fasta <- function(opt, authors, paths) {
   log_info("Writing ", nrow(authors), " queries to ", paths$file_sgRNAs, "...")
-  write_fasta(authors$exo_id, paste0(authors$exo_seq, opt$pam), paths$file_sgRNAs)
+  # Plain, because BLAT reads this next and cannot read gzip. run_blat()
+  # compresses it once BLAT is done with it.
+  write_fasta(authors$exo_id, paste0(authors$exo_seq, opt$pam), paths$file_sgRNAs,
+              compress = FALSE)
 }

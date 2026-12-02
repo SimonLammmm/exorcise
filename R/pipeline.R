@@ -50,8 +50,24 @@ run_exorcise <- function(opt) {
   master <- join_annotations(authors, annotations, paths)
   master <- finalise_output(master, opt)
 
-  write_table(master, paths$file_out, sep = "\t")
-  log_info("Wrote the exorcised library to ", paths$file_out, ".")
+  # The last stage to get checkpoint treatment, and the reason a re-run over a
+  # finished library was not a no-op. write_table() used to overwrite
+  # unconditionally and uncompressed, so a re-run left exorcise.tsv beside the
+  # exorcise.tsv.gz almost every library holds, and anything matching
+  # exorcise.tsv* then read the library twice from two files that need not
+  # agree.
+  if (!needs_rebuild(paths$file_out) && !isTRUE(opt$force)) {
+    log_info("Reusing the existing exorcised library in ",
+             resolve_path(paths$file_out), ". Pass --force to rewrite it.")
+  } else {
+    written <- write_table(master, paths$file_out, sep = "\t")
+    log_info("Wrote the exorcised library to ", written, ".")
+  }
+
+  # From opt and the table in hand, not from the directory, so that a run which
+  # skipped every checkpoint produces the same manifest as a cold one.
+  write_manifest(opt, master, paths)
+
   invisible(paths$file_out)
 }
 

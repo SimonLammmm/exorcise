@@ -465,6 +465,51 @@ def run_database(argv: Optional[Sequence[str]] = None) -> int:
     return 0
 
 
+def guides_parser() -> argparse.ArgumentParser:
+    parser = argparse.ArgumentParser(
+        prog="exorcise-guides",
+        description=(
+            "Build guideLibrary.db and libraries.txt.gz for a CRAVE dataset "
+            "from a directory of exorcised libraries. Both are optional "
+            "components that CRAVE reads only when the dataset sets "
+            "guides = TRUE."
+        ),
+    )
+    parser.add_argument("--lib-dir", "-l", required=True,
+                        help="Directory holding one subdirectory per library.")
+    parser.add_argument("--out-dir", "-o", required=True,
+                        help="The CRAVE dataset directory to write into.")
+    parser.add_argument("--genetypes", default=None,
+                        help="Symbol/Gene Type table used to classify targets.")
+    parser.add_argument("--new-db", "-n", action="store_true",
+                        help="Replace any database already in --out-dir.")
+    parser.add_argument("--reindex", action="store_true",
+                        help="Add any missing index to the existing database and exit.")
+    parser.add_argument("--verbosity", "-v", type=int, default=1,
+                        help="0 warnings, 1 info, 2 debug. Default 1.")
+    return parser
+
+
+def run_guides(argv: Optional[Sequence[str]] = None) -> int:
+    from loguru import logger
+
+    from exorcise_screens.guides import build_guides
+    from exorcise_screens.util import set_loguru_level
+
+    args = guides_parser().parse_args(argv)
+    levels = ["WARNING", "INFO", "DEBUG"]
+    set_loguru_level(logger, levels[min(max(args.verbosity, 0), len(levels) - 1)])
+
+    if not os.path.isdir(args.lib_dir):
+        print(f"--lib-dir {args.lib_dir} is not a directory.", file=sys.stderr)
+        return 2
+
+    return build_guides(
+        args.lib_dir, args.out_dir, genetypes=args.genetypes,
+        new_db=args.new_db, reindex=args.reindex,
+    )
+
+
 #### Dispatch ####
 
 #: Every command this package provides, and the function that runs it.
@@ -472,6 +517,7 @@ COMMANDS = {
     "exorcise-count": run_count,
     "exorcise-analyse": run_analyse,
     "exorcise-database": run_database,
+    "exorcise-guides": run_guides,
 }
 
 
@@ -526,6 +572,10 @@ def analyse_entry(argv: Optional[Sequence[str]] = None) -> int:
 
 def database_entry(argv: Optional[Sequence[str]] = None) -> int:
     return _entry("exorcise-database", argv, "exorcise-database")
+
+
+def guides_entry(argv: Optional[Sequence[str]] = None) -> int:
+    return _entry("exorcise-guides", argv, "exorcise-guides")
 
 
 def deprecated_count_reads(argv: Optional[Sequence[str]] = None) -> int:

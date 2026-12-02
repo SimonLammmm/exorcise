@@ -2,7 +2,60 @@
 
 ## 3.1.10
 
+### Added
+
+- **`exorcise` writes a run manifest.** `exorcise.manifest.json` lands in
+  `--outdir` beside `exorcise.tsv`, recording what the run actually did: the
+  resolved chemistry, the assembly and organism, the PAM, the controls, and the
+  guide and target counts.
+
+  It exists because the only previous record of any of this was the log line
+  `Command: exorcise <raw args>`, which `bin/exorcise.R` writes *before*
+  `validate_options()` runs. That line records what was typed, not what ran: a
+  `--mode` exorcise did not recognise falls back to `ko` and a malformed base
+  editor spec falls back to `cbe`, and the log shows the original either way.
+  The manifest is built from the same `opt` that drove the run, after
+  validation. Nothing downstream needs to read a log file again.
+
+  Writing it carries `first_run_at` forward from any manifest already there and
+  refreshes only `run_at`, so two manifests can be diffed to answer whether
+  anything has changed.
+
+- **`exorcise-manifest` back-fills a manifest for a library that already
+  exists**, read-only apart from the manifest itself, reconstructing the run
+  from the checkpoint filenames, the output table and the log.
+
+  Its command line is parsed by taking every token up to the next `--flag`
+  rather than the single token after it. That matters: across the libraries
+  here `--infile` spans more than one token in 19 of them, `--control` in 36 and
+  `--outdir` in 10, so a single-token rule silently truncates a path or a
+  control pattern. It also recovers a `--mode` that is the last argument on the
+  line, which the old metadata script's regex could not.
+
+  Assembly and exome come from the checkpoint filenames rather than from
+  `--genome` and `--exome`, because the filenames name the files the run read
+  while the recorded paths may no longer resolve. It refuses rather than
+  invents: a library missing a flag is reported, not defaulted.
+
 ### Changed
+
+- **Outputs are written gzipped.** `write_table()` and `write_fasta()` now write
+  `<name>.gz`, and the PSL BLAT produces is compressed once BLAT returns.
+  Compressing was a manual step after a run until now, which is how one library
+  came to hold a 100 MB uncompressed `exorcise.tsv` that the step had simply
+  been forgotten for. Where an uncompressed file of that exact name is already
+  present it is overwritten in place rather than a second file being left beside
+  it, and `resolve_path()` globs, so every reader finds either form.
+
+- **A re-run over a finished library is a no-op.** The exorcised library is now
+  checkpointed like every other stage: present and non-empty means it is left
+  alone unless `--force` is given. It used to be overwritten unconditionally and
+  uncompressed, so a re-run left `exorcise.tsv` beside the `exorcise.tsv.gz`
+  nearly every library holds -- and anything matching `exorcise.tsv*` then read
+  that library twice, from two files that need not agree. The alignment and
+  exome checkpoints are reused either way; delete the output directory to redo
+  those.
+
 
 - **Building an image and publishing it are now separate steps.**
   `build-and-push.sh native ARCH` built with `--push`, so the only way to see
@@ -25,6 +78,40 @@
   after an older push-only build, or when saving one built on another machine.
 
   `emulated` still builds and pushes in one step, which the help now says.
+
+### Fixed
+
+- **Chronos and manual analyses no longer invent significance statistics.**
+  `stat` has five value columns -- `score`, `fdr`, `fdr10`, `pos_p`, `neg_p` --
+  and the database build filled all five for every method. Chronos estimates no
+  significance at all, so its gene effect was copied into the four significance
+  columns; a supplied ("manual") table carries one p-value, which was copied
+  into all four of them.
+
+  Nothing in the database said so. `fdr <= 0.05` on a Chronos screen read as a
+  significance threshold and selected every gene whose effect happened to be
+  below 0.05, and `fdr10` was the gene effect rather than `-log10(fdr)`. In the
+  two datasets built with this, `score`, `fdr`, `fdr10`, `pos_p` and `neg_p`
+  were the identical value in 200,000 of 200,000 sampled Chronos rows.
+
+  Each `AnalysisType` now declares the columns it produces, in `reports`, and
+  `_select_stat_columns` writes NULL to the rest:
+
+  | method | score | fdr | fdr10 | pos_p | neg_p |
+  |---|---|---|---|---|---|
+  | MAGeCK | Log2(FC) | FDR | -log10(FDR) | p | p |
+  | DrugZ | NormZ | FDR | -log10(FDR) | p | p |
+  | Chronos | gene effect | NULL | NULL | NULL | NULL |
+  | Manual | supplied score | NULL | NULL | p, if score > 0 | p, if score < 0 |
+
+  A supplied p-value is evidence about the effect its score describes, so it is
+  written to the one-sided column for that direction and the other is left
+  empty; a score of exactly zero names no direction and its p-value is written
+  to neither. Nothing corrects a supplied p-value for multiplicity, so `fdr`
+  and `fdr10` stay empty for it.
+
+  Existing databases keep the broadcast values until they are rebuilt. CRAVE
+  6.0.2 masks them by method on read, so it reports the same thing either way.
 
 ## 3.1.9
 

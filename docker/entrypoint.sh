@@ -21,9 +21,11 @@ Usage: docker run --rm -v .:/data <image> <command> [arguments...]
 Commands:
   exorcise             Reannotate sequences against a genome and exome
   exorcise-trace       Plot nucleotide frequency by sequencing cycle
+  exorcise-manifest    Write a run manifest for a library that already exists
   exorcise-count       Count reads and map them to a guide library
   exorcise-analyse     Run MAGeCK, DrugZ or Chronos over a screen
   exorcise-database    Build or update a screen results database
+  exorcise-guides      Build a CRAVE guide library from exorcised libraries
   bash                 Open a shell in the container
 
 Deprecated, still honoured:
@@ -57,6 +59,9 @@ case "${command}" in
     ;;
   exorcise-trace)
     exec "${R_ENV}/Rscript" "${EXORCISE_HOME}/bin/exorcise-trace.R" "$@"
+    ;;
+  exorcise-manifest)
+    exec "${R_ENV}/Rscript" "${EXORCISE_HOME}/bin/exorcise-manifest.R" "$@"
     ;;
   exorcise-count)
     exec exorcise-count "$@"

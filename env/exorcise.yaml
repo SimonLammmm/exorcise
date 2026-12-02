@@ -18,6 +18,10 @@ dependencies:
   # fread reaches for it to decompress. Most exorcise inputs are .gz, so dropping
   # this breaks reading almost every input.
   - r-r.utils=2.13.0
+  # Writes exorcise.manifest.json. Present in the image already as a transitive
+  # dependency of plotly, which is not something to rely on: the manifest is a
+  # documented output and plotly is only there for exorcise-trace.
+  - r-jsonlite=2.0.0
   # CLI and logging
   - r-logger=0.4.2
   - r-optparse=1.8.2
