@@ -44,7 +44,9 @@ screen analysis, and all five are in the Docker image.
 | `exorcise-trace`    | Plot nucleotide frequency by sequencing cycle    | R        |
 | `exorcise-count`    | Count reads and map them to a guide library      | Python   |
 | `exorcise-analyse`  | Run MAGeCK, DrugZ or Chronos over a screen       | Python   |
+| `exorcise-manifest` | Write a run manifest for a library already built | R        |
 | `exorcise-database` | Build or update a screen results database        | Python   |
+| `exorcise-guides`   | Build a CRAVE guide library from exorcised libraries | Python |
 
 A typical run goes `exorcise-trace` to find the guide region in your reads,
 `exorcise` to reannotate the library, `exorcise-count` to count against it,
@@ -241,6 +243,17 @@ the column the symbols are matched against.
 Exorcise writes `exorcise.tsv` plus the intermediate files each stage produced.
 The intermediates are safe to delete once you are happy with the result.
 
+Everything is written gzipped, so the names below all gain a `.gz` in practice.
+The one exception is the stage-1 FASTA, which is written plain because BLAT
+reads it and cannot read gzip, then compressed once BLAT is done with it. Where
+an uncompressed file of the same name is already present it is overwritten in
+place rather than a second copy appearing beside it, and every reader resolves
+either form, so a directory never holds both.
+
+The exorcised library is checkpointed like every other stage: if it is already
+there and non-empty it is left alone. Pass `--force` to rewrite it. This makes
+re-running over a finished library a no-op that still refreshes the manifest.
+
 Each stage is checkpointed: if its output is already present and non-empty, the
 stage is skipped. That makes it cheap to rerun with a different `--mode` against
 the same genome, since the BLAT alignment is reused. It also means that if you
@@ -259,6 +272,7 @@ notices alignments that are not in the current input.
 | `exorcise.5-<exome>_exonDist.tsv`           | Alignments with the distance to the nearest exon.                  |
 | `exorcise.6-<exome>_baseEdited.tsv`         | Predicted base edits. Base editor modes only.                      |
 | `exorcise.tsv`                              | The exorcised library.                                            |
+| `exorcise.manifest.json`                    | What the run did: chemistry, assembly, organism, PAM, counts.     |
 | `logfile_exorcise_<timestamp>.log`          | Everything Exorcise reported during the run.                       |
 
 In `exorcise.tsv`, Exorcise's own columns are prefixed `exo_` and come first.
@@ -379,6 +393,82 @@ in the workbook at once.
 Chronos only applies to comparisons that span more than one timepoint with the
 control at the earliest one, so it needs `Days grown` and `Trajectory` columns in
 Sample details. Comparisons that do not qualify are skipped with a reason.
+
+## exorcise-manifest
+
+Writes `exorcise.manifest.json` for a library that already exists, without
+re-running it. A library built by an earlier exorcise has no manifest and often
+cannot simply be re-run: `validate_options()` needs a readable `--genome` and
+`--exome` before any checkpoint is consulted, and those paths may be long gone.
+
+```bash
+exorcise-manifest --lib-dir lib/            # every library under lib/
+exorcise-manifest --dir "lib/My Library"    # just one
+```
+
+| Long flag (short) | Required | Description |
+|---|---|---|
+| `--lib-dir` (`-l`) | one of | Directory holding one subdirectory per library. |
+| `--dir` (`-d`) | these | A single library directory. |
+| `--force` | No | Rewrite manifests that already exist. |
+| `--dry-run` | No | Report what would be written, write nothing. |
+
+It reconstructs the run from the checkpoint filenames, the output table and the
+log, and writes nothing else — it will not touch `exorcise.tsv`. Assembly and
+exome come from the checkpoint filenames rather than from the recorded
+`--genome` and `--exome`, because the filenames name the files the run actually
+read. A library missing a flag is reported rather than given a default.
+
+This is the only part of exorcise that still reads a log file, which is the
+point: once a library has a manifest, nothing downstream needs to.
+
+## exorcise-guides
+
+Builds the two optional components of a CRAVE dataset directory,
+`guideLibrary.db` and `libraries.txt.gz`, from a directory of exorcised
+libraries. CRAVE reads them only when a dataset sets `guides = TRUE`.
+
+```bash
+exorcise-guides --lib-dir lib/ --out-dir <crave dataset dir> \
+  --genetypes genetypes.tsv.gz --new-db
+```
+
+| Long flag (short) | Required | Description |
+|---|---|---|
+| `--lib-dir` (`-l`) | Yes | Directory holding one subdirectory per library. |
+| `--out-dir` (`-o`) | Yes | The CRAVE dataset directory to write into. |
+| `--genetypes` | No | Symbol/Gene Type table used to classify targets. |
+| `--new-db` (`-n`) | No | Replace any database already in `--out-dir`. |
+| `--reindex` | No | Add any missing index to the existing database and exit. |
+| `--verbosity` (`-v`) | No | 0 warnings, 1 info, 2 debug. Default 1. |
+
+Each library needs two files beside its `exorcise.tsv`:
+
+| File | Holds | Written by |
+|---|---|---|
+| `exorcise.manifest.json` | what the run did | `exorcise` or `exorcise-manifest` |
+| `curation.tsv` | what no run can know | you |
+
+`curation.tsv` is a two-column `field`/`value` table carrying `chemistry`,
+`citation`, `reference`, `source_link`, `lab` and `notes`. It is an input, never
+regenerated: these are the only values in the output that nothing derives, so a
+build that produced them would destroy them. A library without one is reported
+by name rather than quietly inheriting a neighbour's values.
+
+`chemistry` is curated because exorcise cannot see it. What exorcise records is
+the resolved `--mode`, and for a proximity search that is a distance rather than
+a chemistry: `proximity:1000` says nothing about whether the library was
+designed for interference or activation. Where `curation.tsv` names a chemistry
+it is used, and no warning is raised when it differs from the manifest.
+
+Both files are written from one pass over the same rows, so they cannot
+disagree. Libraries in the existing output with no directory under `--lib-dir`
+are reported: that usually means a library was renamed, which nothing can
+detect automatically.
+
+`guideLibrary.db` is about 2.6 GB for 207 libraries, so a deployment can decide
+whether it wants it. Both files are optional and CRAVE runs without them, with
+the Guides and Libraries tabs dark.
 
 ## exorcise-database
 

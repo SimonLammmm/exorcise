@@ -60,10 +60,27 @@ read_table <- function(path, ...) {
   data.table::fread(file = resolve_path(path), ...)
 }
 
+# Where to write a file exorcise names without an extension.
+#
+# Gzipped unless an uncompressed copy of that exact name is already there, in
+# which case that one is overwritten rather than a second file left beside it.
+# Compressing was a manual step after a run until 3.2, which is why one
+# library (H3) still holds a 100 MB uncompressed exorcise.tsv: the step was
+# forgotten. Doing it here removes the chance of forgetting, and resolve_path()
+# globs, so every reader finds either form.
+compressed_target <- function(path) {
+  if (file.exists(path)) {
+    return(path)
+  }
+  paste0(path, ".gz")
+}
+
+
 write_table <- function(x, path, ...) {
-  dir.create(dirname(path), recursive = TRUE, showWarnings = FALSE)
-  data.table::fwrite(x, path, ...)
-  invisible(path)
+  target <- compressed_target(path)
+  dir.create(dirname(target), recursive = TRUE, showWarnings = FALSE)
+  data.table::fwrite(x, target, ...)
+  invisible(target)
 }
 
 # TRUE when a checkpoint is missing or empty and so has to be regenerated.
@@ -90,12 +107,28 @@ read_fasta <- function(path) {
   unname(vapply(parts, paste0, character(1), collapse = ""))
 }
 
-write_fasta <- function(names, seqs, path) {
-  dir.create(dirname(path), recursive = TRUE, showWarnings = FALSE)
-  con <- file(path, open = "wt")
+# compress = FALSE for a file something outside R has to read. BLAT reads the
+# query FASTA and cannot read gzip, so that one is written plain and compressed
+# afterwards instead.
+write_fasta <- function(names, seqs, path, compress = TRUE) {
+  target <- if (compress) compressed_target(path) else path
+  dir.create(dirname(target), recursive = TRUE, showWarnings = FALSE)
+  con <- if (endsWith(target, ".gz")) gzfile(target, open = "wt") else file(target, open = "wt")
   on.exit(close(con), add = TRUE)
   writeLines(paste0(">", names, "\n", seqs), con)
-  invisible(path)
+  invisible(target)
+}
+
+
+# BLAT writes its PSL itself and cannot compress, so it is compressed after the
+# fact. R.utils is already required for fread to read gzipped inputs.
+gzip_in_place <- function(path) {
+  if (!file.exists(path) || endsWith(path, ".gz")) {
+    return(invisible(path))
+  }
+  target <- paste0(path, ".gz")
+  R.utils::gzip(path, destname = target, overwrite = TRUE, remove = TRUE)
+  invisible(target)
 }
 
 

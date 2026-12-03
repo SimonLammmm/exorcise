@@ -21,6 +21,13 @@ PSL_HEADER_LINES <- 5L
 # Align the queries to the genome. Only perfect, full-length, ungapped hits are
 # of interest, so the minimum score is the full length of the shortest query.
 run_blat <- function(opt, authors, paths) {
+  # write_guide_fasta() leaves the queries uncompressed because BLAT has to read
+  # them. Compress them on the way out whichever branch is taken, including the
+  # one where BLAT is skipped, so a finished directory never holds both forms.
+  # report_alignment_coverage() reads them afterwards, through readLines(), which
+  # decompresses transparently.
+  on.exit(gzip_in_place(paths$file_sgRNAs), add = TRUE)
+
   if (!needs_rebuild(paths$file_psl)) {
     log_info("Reusing the existing alignments in ", paths$file_psl, ".")
     return(invisible(paths$file_psl))
@@ -49,7 +56,13 @@ run_blat <- function(opt, authors, paths) {
   if (!identical(as.integer(status), 0L)) {
     abort("BLAT exited with status ", status, ".")
   }
-  invisible(paths$file_psl)
+
+  # BLAT writes the PSL uncompressed. A genome-wide alignment is large and every
+  # reader of it goes through resolve_path(), so compress it here rather than
+  # leaving it to a manual step after the run.
+  compressed <- gzip_in_place(paths$file_psl)
+  log_info("Compressed the alignments to ", compressed, ".")
+  invisible(compressed)
 }
 
 
